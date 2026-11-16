@@ -35,7 +35,8 @@ public class Main {
                 var metricas = captura.coletar();
                 int quantidade = banco.salvar(maquina, cnpj, metricas);
                 if (quantidade > 0) {
-                    slack.processar(maquina, cnpj, metricas);
+                    slack.processar(maquina, cnpj, metricas.stream()
+                            .filter(metrica -> metrica.unidade().equals("Mbps")).toList());
                 }
             } catch (Exception | LinkageError erro) {
                 LOG.warn("Falha na coleta: {}", erro.getMessage());
