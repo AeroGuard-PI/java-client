@@ -17,6 +17,7 @@ import java.util.Map;
 public class CapturaRede {
     private final SystemInfo sistema = new SystemInfo();
     private final Map<String, LeituraRede> anteriores = new HashMap<>();
+    private final CapturaTcp tcp = new CapturaTcp();
 
     public void listarInterfaces() {
         var interfaces = sistema.getHardware().getNetworkIFs();
@@ -88,6 +89,7 @@ public class CapturaRede {
             throw erro;
         }
         anteriores.keySet().retainAll(encontradas);
+        metricas.addAll(tcp.coletar());
         return new ColetaRede(List.copyOf(metricas), List.copyOf(intervalos));
     }
 
