@@ -150,6 +150,23 @@ class BancoDadosIntegrationTest {
     }
 
     @Test
+    void preservaMetricasSemTabelaDeDetalhes() throws SQLException {
+        try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement();
+             var resultado = consulta.executeQuery("SELECT 1 FROM information_schema.tables "
+                     + "WHERE table_schema = DATABASE() AND table_name = 'captura_rede'")) {
+            org.junit.jupiter.api.Assumptions.assumeFalse(resultado.next());
+        }
+        var fim = Instant.now();
+        var intervalo = new IntervaloRede("eth0", MAC, fim.minusSeconds(5), fim,
+                5_000_000_000L, 12500L, 2500L, 0L, 0L, 0L, "UP", null);
+        var metricas = List.of(new MetricaRede("Download - eth0", 0.02, "Mbps", fim),
+                new MetricaRede("RX pps - eth0", 10, "pps", fim),
+                new MetricaRede("TCP ESTABLISHED", 3, "conexoes", fim));
+        assertEquals(3, banco.salvar(maquina, CNPJ_A, metricas, List.of(intervalo)));
+        assertEquals(3, contarCapturas());
+    }
+
+    @Test
     void falhaNoLoteReverteAsCapturas() throws SQLException {
         var valida = new MetricaRede("Download - eth0", 20, "Mbps", Instant.now());
         var invalida = new MetricaRede("x".repeat(61), 30, "Mbps", Instant.now());

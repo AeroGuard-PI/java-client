@@ -245,6 +245,14 @@ public class BancoDados {
         if (intervalos.isEmpty()) {
             return;
         }
+        try (var consulta = preparar(conexao, """
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name = 'captura_rede'
+                """); var resultado = consulta.executeQuery()) {
+            if (!resultado.next()) {
+                return;
+            }
+        }
         var sql = """
                 INSERT INTO captura_rede (maquina_id, config_maquina_id, interface_nome, interface_mac,
                     inicio_em, coletado_em, duracao_ns, delta_rx_bytes, delta_tx_bytes,
