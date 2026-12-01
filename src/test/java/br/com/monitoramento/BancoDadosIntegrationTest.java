@@ -150,20 +150,49 @@ class BancoDadosIntegrationTest {
     }
 
     @Test
-    void preservaMetricasSemTabelaDeDetalhes() throws SQLException {
-        try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement();
-             var resultado = consulta.executeQuery("SELECT 1 FROM information_schema.tables "
-                     + "WHERE table_schema = DATABASE() AND table_name = 'captura_rede'")) {
-            org.junit.jupiter.api.Assumptions.assumeFalse(resultado.next());
-        }
+    void gravaIntervalosNaTabelaDeCapturas() throws SQLException {
         var fim = Instant.now();
         var intervalo = new IntervaloRede("eth0", MAC, fim.minusSeconds(5), fim,
-                5_000_000_000L, 12500L, 2500L, 0L, 0L, 0L, "UP", null);
+                5_000_000_000L, 12500L, 2500L, 0L, 0L, 1L, "UP", null);
         var metricas = List.of(new MetricaRede("Download - eth0", 0.02, "Mbps", fim),
                 new MetricaRede("RX pps - eth0", 10, "pps", fim),
                 new MetricaRede("TCP ESTABLISHED", 3, "conexoes", fim));
         assertEquals(3, banco.salvar(maquina, CNPJ_A, metricas, List.of(intervalo)));
-        assertEquals(3, contarCapturas());
+        assertEquals(12, contarCapturas());
+        var detalhes = new java.util.HashMap<String, Double>();
+        try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement();
+             var resultado = consulta.executeQuery("SELECT tipo, valor FROM captura WHERE maquina_id = 1001")) {
+            while (resultado.next()) detalhes.put(resultado.getString("tipo"), resultado.getDouble("valor"));
+        }
+        assertEquals(12500.0, detalhes.get("RX bytes - eth0").doubleValue());
+        assertEquals(2500.0, detalhes.get("TX bytes - eth0").doubleValue());
+        assertEquals(5_000_000_000.0, detalhes.get("Duracao - eth0").doubleValue());
+        assertEquals((double) fim.toEpochMilli(), detalhes.get("Coletado - eth0").doubleValue());
+        assertEquals(0.0, detalhes.get("RX erros - eth0").doubleValue());
+        assertEquals(1.0, detalhes.get("RX drops - eth0").doubleValue());
+    }
+
+    @Test
+    void leituraSemIntervaloPreservaMotivoSemInventarVolume() throws SQLException {
+        var intervalo = new IntervaloRede("eth0", MAC, null, Instant.now(),
+                null, null, null, null, null, null, "UP", "CONTADOR_REINICIADO");
+        assertEquals(0, banco.salvar(maquina, CNPJ_A, List.of(), List.of(intervalo)));
+        assertEquals(2, contarCapturas());
+        try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement();
+             var resultado = consulta.executeQuery("SELECT descricao FROM captura WHERE maquina_id = 1001 AND tipo = 'Coletado - eth0'")) {
+            assertTrue(resultado.next());
+            assertEquals("CONTADOR_REINICIADO", resultado.getString("descricao"));
+        }
+    }
+
+    @Test
+    void falhaNosDetalhesReverteTodaAColeta() throws SQLException {
+        var fim = Instant.now();
+        var invalido = new IntervaloRede("x".repeat(60), MAC, fim.minusSeconds(5), fim,
+                5_000_000_000L, 1L, 1L, 0L, 0L, 0L, "UP", null);
+        var metrica = new MetricaRede("Download - eth0", 1, "Mbps", fim);
+        assertThrows(SQLException.class, () -> banco.salvar(maquina, CNPJ_A, List.of(metrica), List.of(invalido)));
+        assertEquals(0, contarCapturas());
     }
 
     @Test

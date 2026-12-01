@@ -1,5 +1,7 @@
 package br.com.monitoramento;
 
+import oshi.hardware.NetworkIF.IfOperStatus;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -11,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class BancoDados {
+    private static final long MAX_INTEIRO_EXATO = (1L << 53) - 1;
     public int salvar(Maquina maquina, String cnpj, List<MetricaRede> metricas) throws SQLException {
         return salvar(maquina, cnpj, metricas, List.of());
     }
@@ -27,7 +30,7 @@ public class BancoDados {
                 int quantidade = 0;
                 if (configuracaoId != 0) {
                     quantidade = inserirCapturas(conexao, maquinaId, componenteId, configuracaoId, metricas);
-                    inserirIntervalos(conexao, maquinaId, configuracaoId, intervalos);
+                    inserirIntervalos(conexao, maquinaId, componenteId, configuracaoId, intervalos);
                 }
                 conexao.commit();
                 return quantidade;
@@ -240,45 +243,56 @@ public class BancoDados {
         return metricas.size();
     }
 
-    private void inserirIntervalos(Connection conexao, int maquinaId, int configuracaoId,
+    private void inserirIntervalos(Connection conexao, int maquinaId, int componenteId, int configuracaoId,
                                    List<IntervaloRede> intervalos) throws SQLException {
         if (intervalos.isEmpty()) {
             return;
         }
-        try (var consulta = preparar(conexao, """
-                SELECT 1 FROM information_schema.tables
-                WHERE table_schema = DATABASE() AND table_name = 'captura_rede'
-                """); var resultado = consulta.executeQuery()) {
-            if (!resultado.next()) {
-                return;
-            }
-        }
         var sql = """
-                INSERT INTO captura_rede (maquina_id, config_maquina_id, interface_nome, interface_mac,
-                    inicio_em, coletado_em, duracao_ns, delta_rx_bytes, delta_tx_bytes,
-                    delta_rx_erros, delta_tx_erros, delta_rx_descartes, estado_operacional, motivo_intervalo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO captura (tipo, valor, data_hora, unidade_medida, maquina_id,
+                    componentes_id, configuracao_maquina_maquina_id, configuracao_maquina_componentes_id, descricao)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (var inserir = preparar(conexao, sql)) {
+            inserir.setInt(5, maquinaId);
+            inserir.setInt(6, componenteId);
+            inserir.setInt(7, configuracaoId);
+            inserir.setInt(8, configuracaoId);
             for (var intervalo : intervalos) {
-                inserir.setInt(1, maquinaId);
-                inserir.setInt(2, configuracaoId);
-                inserir.setString(3, intervalo.interfaceNome());
-                inserir.setString(4, intervalo.macAddress());
-                inserir.setTimestamp(5, intervalo.inicio() == null ? null : Timestamp.from(intervalo.inicio()));
-                inserir.setTimestamp(6, Timestamp.from(intervalo.coletadoEm()));
-                inserir.setObject(7, intervalo.duracaoNanos(), java.sql.Types.BIGINT);
-                inserir.setObject(8, intervalo.recebidos(), java.sql.Types.BIGINT);
-                inserir.setObject(9, intervalo.enviados(), java.sql.Types.BIGINT);
-                inserir.setObject(10, intervalo.errosRecebidos(), java.sql.Types.BIGINT);
-                inserir.setObject(11, intervalo.errosEnviados(), java.sql.Types.BIGINT);
-                inserir.setObject(12, intervalo.descartesRecebidos(), java.sql.Types.BIGINT);
-                inserir.setString(13, intervalo.estadoOperacional());
-                inserir.setString(14, intervalo.motivo());
-                inserir.addBatch();
+                var nome = intervalo.interfaceNome();
+                var instante = intervalo.coletadoEm();
+                adicionarDetalhe(inserir, "Coletado - " + nome, instante.toEpochMilli(), "epoch_ms", instante, intervalo.motivo());
+                if (intervalo.estadoOperacional() != null) {
+                    adicionarDetalhe(inserir, "Estado - " + nome,
+                            (long) IfOperStatus.valueOf(intervalo.estadoOperacional()).getValue(), "estado", instante, intervalo.estadoOperacional());
+                }
+                adicionarDetalhe(inserir, "Inicio - " + nome, intervalo.inicio() == null ? null : intervalo.inicio().toEpochMilli(), "epoch_ms", instante, null);
+                adicionarDetalhe(inserir, "Duracao - " + nome, intervalo.duracaoNanos(), "ns", instante, null);
+                adicionarDetalhe(inserir, "RX bytes - " + nome, intervalo.recebidos(), "bytes", instante, null);
+                adicionarDetalhe(inserir, "TX bytes - " + nome, intervalo.enviados(), "bytes", instante, null);
+                adicionarDetalhe(inserir, "RX erros - " + nome, intervalo.errosRecebidos(), "eventos", instante, null);
+                adicionarDetalhe(inserir, "TX erros - " + nome, intervalo.errosEnviados(), "eventos", instante, null);
+                adicionarDetalhe(inserir, "RX drops - " + nome, intervalo.descartesRecebidos(), "eventos", instante, null);
             }
-            inserir.executeBatch();
+            for (int resultado : inserir.executeBatch()) {
+                if (resultado != 1 && resultado != Statement.SUCCESS_NO_INFO) {
+                    throw new SQLException("Um detalhe de rede não foi gravado.");
+                }
+            }
         }
+    }
+
+    private void adicionarDetalhe(PreparedStatement inserir, String tipo, Long valor, String unidade,
+                                 Instant instante, String descricao) throws SQLException {
+        if (valor == null || valor < 0 || valor > MAX_INTEIRO_EXATO) {
+            return;
+        }
+        inserir.setString(1, tipo);
+        inserir.setDouble(2, valor.doubleValue());
+        inserir.setTimestamp(3, Timestamp.from(instante));
+        inserir.setString(4, unidade);
+        inserir.setString(9, descricao);
+        inserir.addBatch();
     }
 
     private PreparedStatement preparar(Connection conexao, String sql) throws SQLException {
