@@ -121,12 +121,6 @@ public class BancoDados {
                 throw new SQLException("Não foi possível identificar a máquina cadastrada.");
             }
         }
-        try (var atualizar = preparar(conexao, "UPDATE maquina SET hostname = ?, so = ? WHERE id = ?")) {
-            atualizar.setString(1, maquina.hostname());
-            atualizar.setString(2, maquina.sistema());
-            atualizar.setInt(3, id);
-            atualizar.executeUpdate();
-        }
         return id;
     }
 
