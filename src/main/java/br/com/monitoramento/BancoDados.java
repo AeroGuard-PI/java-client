@@ -173,26 +173,14 @@ public class BancoDados {
             consulta.setInt(2, componenteId);
             try (var resultado = consulta.executeQuery()) {
                 if (resultado.next()) {
-                    return resultado.getInt("disponibilidade") == 1 ? resultado.getInt("id") : 0;
+                    if (resultado.getInt("disponibilidade") == 1) {
+                        return resultado.getInt("id");
+                    }
+                    return 0;
                 }
             }
         }
-        var inserirSql = """
-                INSERT INTO configuracao_maquina (disponibilidade, maquina_captura_id, componentes_id)
-                VALUES (1, ?, ?)
-                """;
-        try (var inserir = conexao.prepareStatement(inserirSql, Statement.RETURN_GENERATED_KEYS)) {
-            inserir.setQueryTimeout(3);
-            inserir.setInt(1, maquinaId);
-            inserir.setInt(2, componenteId);
-            inserir.executeUpdate();
-            try (var chaves = inserir.getGeneratedKeys()) {
-                if (chaves.next()) {
-                    return chaves.getInt(1);
-                }
-                throw new SQLException("Não foi possível obter o ID da configuração.");
-            }
-        }
+        return 0;
     }
 
     private int inserirCapturas(Connection conexao, int maquinaId, int componenteId,
