@@ -129,7 +129,6 @@ public class BancoDados {
                 SELECT id FROM maquina
                 WHERE fkEmpresa = ?
                     AND LOWER(REPLACE(REPLACE(TRIM(macAddress), ':', ''), '-', '')) = ?
-                FOR UPDATE
                 """;
         try (var consulta = preparar(conexao, sql)) {
             consulta.setInt(1, empresaId);
@@ -167,7 +166,7 @@ public class BancoDados {
         var sql = """
                 SELECT id, disponibilidade FROM configuracao_maquina
                 WHERE maquina_captura_id = ? AND componentes_id = ?
-                ORDER BY data_hora DESC, id DESC LIMIT 1 FOR UPDATE
+                ORDER BY data_hora DESC, id DESC LIMIT 1
                 """;
         try (var consulta = preparar(conexao, sql)) {
             consulta.setInt(1, maquinaId);
