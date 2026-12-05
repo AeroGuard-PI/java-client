@@ -150,6 +150,46 @@ class BancoDadosIntegrationTest {
     }
 
     @Test
+    void maquinaSemConfiguracaoNaoRetomaColetaAutomaticamente() throws SQLException {
+        executar("INSERT INTO maquina VALUES (1003, 'Sem configuração', 'Linux', '02:00:00:00:00:03', 1001)");
+        try {
+            var semConfiguracao = new Maquina("Detectado", "Linux", "02:00:00:00:00:03");
+            var fim = Instant.now();
+            var metrica = new MetricaRede("Download - eth0", 1, "Mbps", fim);
+            var intervalo = new IntervaloRede("eth0", semConfiguracao.macAddress(), fim.minusSeconds(5), fim,
+                    5_000_000_000L, 12500L, 2500L, 0L, 0L, 0L, "UP", null);
+            assertEquals(0, banco.salvar(semConfiguracao, CNPJ_A, List.of(metrica), List.of(intervalo)));
+            try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement()) {
+                try (var resultado = consulta.executeQuery("SELECT COUNT(*) FROM configuracao_maquina WHERE maquina_captura_id = 1003")) {
+                    assertTrue(resultado.next());
+                    assertEquals(0, resultado.getInt(1));
+                }
+                try (var resultado = consulta.executeQuery("SELECT COUNT(*) FROM captura WHERE maquina_id = 1003")) {
+                    assertTrue(resultado.next());
+                    assertEquals(0, resultado.getInt(1));
+                }
+            }
+        } finally {
+            executar("DELETE FROM captura WHERE maquina_id = 1003");
+            executar("DELETE FROM configuracao_maquina WHERE maquina_captura_id = 1003");
+            executar("DELETE FROM maquina WHERE id = 1003");
+        }
+    }
+
+    @Test
+    void preservaNomeESistemaCadastrados() throws SQLException {
+        executar("UPDATE maquina SET hostname = 'Nome cadastrado', so = 'Sistema cadastrado' WHERE id = 1001");
+        var metrica = new MetricaRede("Download - eth0", 1, "Mbps", Instant.now());
+        assertEquals(1, banco.salvar(maquina, CNPJ_A, List.of(metrica)));
+        try (var conexao = Conexao.abrir(); var consulta = conexao.createStatement();
+             var resultado = consulta.executeQuery("SELECT hostname, so FROM maquina WHERE id = 1001")) {
+            assertTrue(resultado.next());
+            assertEquals("Nome cadastrado", resultado.getString("hostname"));
+            assertEquals("Sistema cadastrado", resultado.getString("so"));
+        }
+    }
+
+    @Test
     void gravaIntervalosNaTabelaDeCapturas() throws SQLException {
         var fim = Instant.now();
         var intervalo = new IntervaloRede("eth0", MAC, fim.minusSeconds(5), fim,
